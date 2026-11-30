@@ -1,3 +1,16 @@
+// Keep reading and voting usable when browser storage is unavailable.
+const memoryStorage = new Map();
+const safeStorage = {
+  getItem(key) {
+    if (memoryStorage.has(key)) return memoryStorage.get(key);
+    try { return window.localStorage.getItem(key); } catch { return null; }
+  },
+  setItem(key, value) {
+    memoryStorage.set(key, String(value));
+    try { window.localStorage.setItem(key, String(value)); } catch { /* Session-only fallback. */ }
+  }
+};
+
 const rawWars = window.DIET_WARS || [];
 const links = window.CONTRADICTION_LINKS || [];
 const i18n = window.WD_I18N || { ui: { pl: {}, en: {} }, wars: { en: {} } };
@@ -5,9 +18,9 @@ const storagePrefix = "diet-wars:";
 const assetVersion = "202605012205";
 const pageSeed = Math.floor(Math.random() * 100000);
 const params = new URLSearchParams(location.search);
-const requestedLang = params.get("lang") || localStorage.getItem(`${storagePrefix}lang`) || "pl";
+const requestedLang = params.get("lang") || safeStorage.getItem(`${storagePrefix}lang`) || "pl";
 const currentLang = requestedLang === "en" ? "en" : "pl";
-localStorage.setItem(`${storagePrefix}lang`, currentLang);
+safeStorage.setItem(`${storagePrefix}lang`, currentLang);
 
 function t(key) {
   return i18n.ui?.[currentLang]?.[key] || i18n.ui?.pl?.[key] || key;
@@ -49,7 +62,7 @@ function initLanguageSwitch() {
   button.setAttribute("aria-label", currentLang === "en" ? "Przełącz na polski" : "Switch to English");
   button.addEventListener("click", () => {
     const next = currentLang === "en" ? "pl" : "en";
-    localStorage.setItem(`${storagePrefix}lang`, next);
+    safeStorage.setItem(`${storagePrefix}lang`, next);
     const nextParams = new URLSearchParams(location.search);
     if (next === "en") nextParams.set("lang", "en");
     else nextParams.delete("lang");
@@ -119,19 +132,19 @@ function seededShuffle(items, seed) {
 
 function dailySeed() {
   const day = new Date().toISOString().slice(0, 10).replaceAll("-", "");
-  return Number(day) + pageSeed + Number(localStorage.getItem(`${storagePrefix}shuffle`) || 0);
+  return Number(day) + pageSeed + Number(safeStorage.getItem(`${storagePrefix}shuffle`) || 0);
 }
 
 function readJson(key, fallback) {
   try {
-    return JSON.parse(localStorage.getItem(`${storagePrefix}${key}`)) ?? fallback;
+    return JSON.parse(safeStorage.getItem(`${storagePrefix}${key}`)) ?? fallback;
   } catch {
     return fallback;
   }
 }
 
 function writeJson(key, value) {
-  localStorage.setItem(`${storagePrefix}${key}`, JSON.stringify(value));
+  safeStorage.setItem(`${storagePrefix}${key}`, JSON.stringify(value));
 }
 
 function debateScore(war) {
@@ -213,7 +226,7 @@ function verdictForWar(war) {
         watch: "A diet you cannot sustain rarely wins after a year."
       }
     },
-    "ile-jajek-mozna-zjesc-dziennie": {
+    "ile-jajek-dziennie": {
       pl: {
         risk: "Indywidualne, szczególnie przy sercu",
         known: "Jajka są odżywcze, ale reakcja cholesterolu nie jest u wszystkich taka sama.",
@@ -227,7 +240,7 @@ function verdictForWar(war) {
         watch: "With heart disease or high LDL, do not treat someone else's results as yours."
       }
     },
-    "post-przerywany-leczy-czy-niszczy": {
+    "post-przerywany": {
       pl: {
         risk: "Może pomagać, ale nie każdemu",
         known: "Post często działa przez ograniczenie jedzenia i lepszą kontrolę apetytu.",
@@ -241,7 +254,7 @@ function verdictForWar(war) {
         watch: "Be cautious with eating disorders, pregnancy, medication and chronic illness."
       }
     },
-    "sol-niszczy-serce-i-naczynia-krwionosne-czy-ratuje-zycie": {
+    "sol-niszczy-czy-ratuje": {
       pl: {
         risk: "Nadmiar szkodzi szczególnie przy ciśnieniu",
         known: "U wielu osób ograniczenie sodu pomaga obniżać ciśnienie tętnicze.",
@@ -255,7 +268,7 @@ function verdictForWar(war) {
         watch: "'Salt is good' without dose is as weak as 'salt is poison'."
       }
     },
-    "deficyt-kaloryczny-wszystko-czy-za-malo": {
+    "deficyt-kaloryczny": {
       pl: {
         risk: "Prawda biologiczna, ale nie cała praktyka",
         known: "Bez deficytu energii masa ciała zwykle nie spada.",
@@ -269,7 +282,7 @@ function verdictForWar(war) {
         watch: "'Eat less' may be true, but often useless without a strategy."
       }
     },
-    "keto-na-pewno-odchudza-ale-czy-jest-niebezpieczna-dla-zdrowia": {
+    "keto-odchudza-czy-oszukuje": {
       pl: {
         risk: "Skuteczne dla części osób, trudne długoterminowo",
         known: "Keto może szybko obniżać masę i apetyt, zwłaszcza na początku.",
@@ -297,7 +310,7 @@ function verdictForWar(war) {
         watch: "A Nobel Prize for a mechanism is not proof for every diet promise."
       }
     },
-    "dieta-dabrowskiej-leczy-czy-szkodzi": {
+    "dieta-dabrowskiej": {
       pl: {
         risk: "Krótki reset może ukrywać koszt",
         known: "Bardzo niska kaloryczność może dawać szybkie efekty i poprawę samopoczucia.",
@@ -354,15 +367,15 @@ function cardTemplate(war, size = "normal") {
 }
 
 function renderHome() {
+  const leadStory = $("#leadStory");
+  if (!leadStory) return;
+  if (!wars.length) { leadStory.textContent = t("noTopics"); return; }
   const ordered = seededShuffle(wars, dailySeed())
     .sort((a, b) => Math.floor(b.heat / 10) - Math.floor(a.heat / 10));
   const lead = ordered[0];
   const leadVerdict = verdictForWar(lead);
   const leadScore = debateScore(lead);
   const leadCommentCount = discussionCount(lead);
-  const leadStory = $("#leadStory");
-  if (!leadStory) return;
-
   leadStory.innerHTML = `
     <a class="lead-link" href="${withLangUrl(`war.html?id=${lead.id}`)}">
       <span class="lead-image"><img src="${imageSrc(lead.image)}" alt=""></span>
@@ -387,20 +400,40 @@ function renderHome() {
   $("#tickerItems").innerHTML = ordered.slice(0, 12).map(item => `<a href="${withLangUrl(`war.html?id=${item.id}`)}">${item.title}</a>`).join("");
 
   let visible = 12;
+  let filtered = ordered;
+  const categoryIds = [null,
+    ["mieso-rak-czy-mit", "nowy-temat-1777918778601"],
+    ["sol-niszczy-czy-ratuje", "ile-jajek-dziennie", "tluszcze-czy-weglowodany", "keto-odchudza-czy-oszukuje"],
+    ["deficyt-kaloryczny", "keto-odchudza-czy-oszukuje", "post-przerywany", "dieta-dabrowskiej", "tluszcze-czy-weglowodany", "nowy-temat-1778094688005"],
+    ["autofagia-przelom-czy-marketing", "post-przerywany", "keto-odchudza-czy-oszukuje"]
+  ];
   const renderGrid = () => {
-    $("#topicGrid").innerHTML = ordered.slice(0, visible).map(item => cardTemplate(item)).join("");
-    $("#loadMoreBtn").hidden = visible >= ordered.length;
+    $("#topicGrid").innerHTML = filtered.slice(0, visible).map(item => cardTemplate(item)).join("");
+    $("#loadMoreBtn").hidden = visible >= filtered.length;
   };
   renderGrid();
+  $all(".category-nav a").forEach((link, index) => {
+    if (index > 5) return;
+    link.addEventListener("click", () => {
+      filtered = index === 5 ? [...ordered].sort((a, b) => discussionCount(b) - discussionCount(a))
+        : categoryIds[index] ? ordered.filter(war => categoryIds[index].includes(war.id)) : ordered;
+      visible = 12;
+      $all(".category-nav a").forEach(item => item.removeAttribute("aria-current"));
+      link.setAttribute("aria-current", "true");
+      const heading = $("#ring h2");
+      if (heading) heading.textContent = index === 0 ? t("loudestWars") : link.textContent;
+      renderGrid();
+    });
+  });
 
   $("#loadMoreBtn").addEventListener("click", () => {
-    visible = Math.min(visible + 8, ordered.length);
+    visible = Math.min(visible + 8, filtered.length);
     renderGrid();
   });
 
   $("#shuffleBtn").addEventListener("click", () => {
-    const current = Number(localStorage.getItem(`${storagePrefix}shuffle`) || 0);
-    localStorage.setItem(`${storagePrefix}shuffle`, String(current + 1));
+    const current = Number(safeStorage.getItem(`${storagePrefix}shuffle`) || 0);
+    safeStorage.setItem(`${storagePrefix}shuffle`, String(current + 1));
     location.reload();
   });
 
@@ -433,11 +466,14 @@ function renderMap() {
 
 function findCurrentWar() {
   const params = new URLSearchParams(location.search);
-  return wars.find(item => item.id === params.get("id")) || wars[0];
+  return wars.find(item => item.id === params.get("id"));
 }
 
 function getPoll(id) {
-  return readJson(`poll:${id}`, { a: 0, b: 0, chosen: null });
+  const saved = readJson(`poll:${id}`, {});
+  const poll = saved && typeof saved === "object" ? saved : {};
+  const count = value => Number.isFinite(Number(value)) ? Math.max(0, Math.floor(Number(value))) : 0;
+  return { a: count(poll.a), b: count(poll.b), chosen: ["a", "b"].includes(poll.chosen) ? poll.chosen : null };
 }
 
 function renderPoll(war) {
@@ -472,6 +508,7 @@ function seedCommentsForWar(war) {
 }
 
 function normalizeReply(reply, index) {
+  reply = reply && typeof reply === "object" ? reply : {};
   return {
     id: reply.id || `reply-${index + 1}`,
     author: reply.author || "Czytelnik",
@@ -481,6 +518,7 @@ function normalizeReply(reply, index) {
 }
 
 function normalizeComment(comment, index) {
+  comment = comment && typeof comment === "object" ? comment : {};
   return {
     ...comment,
     id: comment.id || `comment-${index + 1}`,
@@ -531,6 +569,10 @@ function markCommentLiked(warId, commentId) {
   writeJson(`liked-comments:${warId}`, Array.from(liked));
 }
 
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+}
+
 function renderComments(war) {
   const comments = getComments(war);
   const groups = {
@@ -541,11 +583,11 @@ function renderComments(war) {
     <div class="reply-thread">
       ${(comment.replies || []).map(reply => `
         <article class="comment-reply">
-          <strong>${reply.author}</strong>
-          <p>${reply.text}</p>
+          <strong>${escapeHtml(reply.author)}</strong>
+          <p>${escapeHtml(reply.text)}</p>
         </article>
       `).join("")}
-      <form class="reply-form" data-comment="${comment.id}">
+      <form class="reply-form" data-comment="${escapeHtml(comment.id)}">
         <input name="author" maxlength="40" placeholder="${t("signature")}" required>
         <input name="text" maxlength="280" placeholder="${t("replyPlaceholder")}" required>
         <button type="submit">${t("reply")}</button>
@@ -566,11 +608,11 @@ function renderComments(war) {
             <article class="comment ${index === 0 ? "top-comment" : ""}">
               <div>
                 ${index === 0 ? `<em>${t("strongestVoice")}</em>` : ""}
-                <strong>${comment.author}</strong>
-                <p>${comment.text}</p>
+                <strong>${escapeHtml(comment.author)}</strong>
+                <p>${escapeHtml(comment.text)}</p>
                 ${renderReplies(comment)}
               </div>
-              <button class="like-button" data-comment="${comment.id}" type="button" aria-label="${hasLikedComment(war.id, comment.id) ? t("likedAlready") : t("likeComment")}" ${hasLikedComment(war.id, comment.id) ? "disabled" : ""}>
+              <button class="like-button" data-comment="${escapeHtml(comment.id)}" type="button" aria-label="${hasLikedComment(war.id, comment.id) ? t("likedAlready") : t("likeComment")}" ${hasLikedComment(war.id, comment.id) ? "disabled" : ""}>
                 <span aria-hidden="true">👍</span> ${comment.likes}
               </button>
             </article>
@@ -583,6 +625,7 @@ function renderComments(war) {
   return `
     <section class="comments-panel">
       <h2>${t("comments")}</h2>
+      <p class="local-notice">${t("localComments")}</p>
       <form class="comment-form" id="commentForm">
         <fieldset class="comment-side-picker">
           <legend>${t("commentLegend")}</legend>
@@ -605,6 +648,10 @@ function renderDetail() {
   const detail = $("#detail");
   if (!detail) return;
   const war = findCurrentWar();
+  if (!war) {
+    detail.innerHTML = `<h1>${t("notFound")}</h1><p><a href="${withLangUrl("index.html")}">${t("ring")}</a></p>`;
+    return;
+  }
   const sources = normalizeSources(war.sources);
   const verdict = verdictForWar(war);
   document.title = `${war.title} - Wojny Dietetyczne`;
@@ -698,8 +745,8 @@ function renderDetail() {
     comments.push({
       id: `local-${Date.now()}`,
       side: form.side.value === "b" ? "b" : "a",
-      author: form.author.value.trim(),
-      text: form.text.value.trim(),
+      author: form.elements.namedItem("author").value.trim(),
+      text: form.elements.namedItem("text").value.trim(),
       likes: 0
     });
     writeJson(`comments:${war.id}`, comments);

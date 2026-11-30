@@ -48,13 +48,13 @@ function unlockPage() {
 }
 
 function saveConsent(value) {
-  localStorage.setItem(CONSENT_STORAGE_KEY, value);
+  try { localStorage.setItem(CONSENT_STORAGE_KEY, value); } catch { /* Consent still applies to this page. */ }
   updateConsent(value === "granted");
   unlockPage();
 }
 
 function showConsentModal() {
-  if (localStorage.getItem(CONSENT_STORAGE_KEY)) return;
+  if (readStoredConsent()) return;
 
   document.documentElement.classList.add("consent-locked");
 
@@ -87,7 +87,10 @@ function showConsentModal() {
   modal.querySelector("[data-consent-deny]").addEventListener("click", () => saveConsent("denied"));
 }
 
-const storedConsent = localStorage.getItem(CONSENT_STORAGE_KEY);
+function readStoredConsent() {
+  try { return localStorage.getItem(CONSENT_STORAGE_KEY); } catch { return null; }
+}
+const storedConsent = readStoredConsent();
 if (storedConsent === "granted") {
   updateConsent(true);
 }
